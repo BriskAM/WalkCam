@@ -1,0 +1,46 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer phone / screen frame -->
+    <path
+        android:fillColor="#1AFFFFFF"
+        android:pathData="M30,34 L78,34 A6,6 0 0,1 84,40 L84,68 A6,6 0 0,1 78,74 L30,74 A6,6 0 0,1 24,68 L24,40 A6,6 0 0,1 30,34 Z"
+        android:strokeColor="#55FFFFFF"
+        android:strokeWidth="2" />
+
+    <!-- Wide-angle curved lens arcs -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M33,44 Q54,38 75,44"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="3" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M33,64 Q54,70 75,64"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="3" />
+
+    <!-- Center wide-angle lens -->
+    <path
+        android:fillColor="#FF112233"
+        android:pathData="M54,54m-8.5,0a8.5,8.5 0,1 1,17 0a8.5,8.5 0,1 1,-17 0"
+        android:strokeColor="#FF7CE8FF"
+        android:strokeWidth="2.5" />
+    <path
+        android:fillColor="#FF7CE8FF"
+        android:pathData="M54,54m-3.2,0a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0" />
+
+    <!-- Floating PiP badge in bottom-right corner -->
+    <path
+        android:fillColor="#FF0D1E2E"
+        android:pathData="M61,56 L82,56 A3.5,3.5 0 0,1 85.5,59.5 L85.5,73.5 A3.5,3.5 0 0,1 82,77 L61,77 A3.5,3.5 0 0,1 57.5,73.5 L57.5,59.5 A3.5,3.5 0 0,1 61,56 Z"
+        android:strokeColor="#FF7CE8FF"
+        android:strokeWidth="2.5" />
+    <path
+        android:fillColor="#FF7CE8FF"
+        android:pathData="M71.5,66.5m-2.5,0a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0" />
+</vector>
