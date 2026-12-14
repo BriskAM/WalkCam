@@ -36,12 +36,16 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -49,6 +53,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,10 +78,14 @@ enum class PipAspectOption(val label: String, val ratio: Rational) {
 class MainActivity : ComponentActivity() {
 
     private lateinit var cameraManager: WideCameraManager
+    private lateinit var settings: WalkCamSettings
 
     private var hasCameraPermission by mutableStateOf(false)
     private var isInPipMode by mutableStateOf(false)
     private var selectedAspect by mutableStateOf(PipAspectOption.PORTRAIT_3_4)
+    private var straightToPip by mutableStateOf(false)
+    private var batterySaver by mutableStateOf(true)
+    private var pendingAutoPip by mutableStateOf(false)
 
     private val requestPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -96,6 +105,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        settings = WalkCamSettings(this)
+        selectedAspect = settings.pipAspect
+        straightToPip = settings.straightToPip
+        batterySaver = settings.batterySaver
+        pendingAutoPip = shouldStartInPip(intent)
 
         cameraManager = WideCameraManager(this)
         hasCameraPermission = ContextCompat.checkSelfPermission(
@@ -119,11 +134,21 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 val zoomState by cameraManager.zoomState.collectAsState()
+
+                LaunchedEffect(zoomState.isBound, pendingAutoPip, hasCameraPermission) {
+                    if (hasCameraPermission && zoomState.isBound && pendingAutoPip && !isInPipMode) {
+                        pendingAutoPip = false
+                        enterPip()
+                    }
+                }
+
                 WalkCamScreen(
                     hasCameraPermission = hasCameraPermission,
                     isInPipMode = isInPipMode,
                     zoomState = zoomState,
                     selectedAspect = selectedAspect,
+                    straightToPip = straightToPip,
+                    batterySaver = batterySaver,
                     onRequestPermission = {
                         requestPermissionLauncher.launch(Manifest.permission.CAMERA)
                     },
@@ -135,16 +160,38 @@ class MainActivity : ComponentActivity() {
                         startActivity(intent)
                     },
                     onToggleWide = { cameraManager.toggleWideMode() },
+                    onToggleStraightToPip = {
+                        straightToPip = !straightToPip
+                        settings.straightToPip = straightToPip
+                    },
+                    onToggleBatterySaver = {
+                        batterySaver = !batterySaver
+                        settings.batterySaver = batterySaver
+                        cameraManager.updateBatterySaver(batterySaver)
+                    },
                     onCycleAspect = {
                         val options = PipAspectOption.entries
                         selectedAspect = options[(selectedAspect.ordinal + 1) % options.size]
+                        settings.pipAspect = selectedAspect
                         updatePipParams()
                     },
                     onEnterPip = { enterPip() },
                     onBindPreview = { previewView ->
-                        cameraManager.bindCamera(this, previewView)
+                        cameraManager.bindCamera(this, previewView, batterySaver)
                     }
                 )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (shouldStartInPip(intent) && hasCameraPermission && !isInPictureInPictureMode) {
+            if (cameraManager.zoomState.value.isBound) {
+                enterPip()
+            } else {
+                pendingAutoPip = true
             }
         }
     }
@@ -163,7 +210,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        // For Android 8.0–11 (Android 12+ uses setAutoEnterEnabled(true))
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S &&
             hasCameraPermission &&
             !isInPictureInPictureMode
@@ -184,6 +230,11 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
         unregisterReceiver(pipActionReceiver)
         cameraManager.release()
+    }
+
+    private fun shouldStartInPip(intent: Intent?): Boolean {
+        return (intent?.getBooleanExtra(EXTRA_START_IN_PIP, false) == true) ||
+            settings.straightToPip
     }
 
     private fun enterPip() {
@@ -226,6 +277,7 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        const val EXTRA_START_IN_PIP = "com.walkcam.app.EXTRA_START_IN_PIP"
         private const val ACTION_TOGGLE_WIDE = "com.walkcam.app.ACTION_TOGGLE_WIDE"
         private const val REQUEST_TOGGLE_WIDE = 101
     }
@@ -237,9 +289,13 @@ private fun WalkCamScreen(
     isInPipMode: Boolean,
     zoomState: CameraZoomUiState,
     selectedAspect: PipAspectOption,
+    straightToPip: Boolean,
+    batterySaver: Boolean,
     onRequestPermission: () -> Unit,
     onOpenSettings: () -> Unit,
     onToggleWide: () -> Unit,
+    onToggleStraightToPip: () -> Unit,
+    onToggleBatterySaver: () -> Unit,
     onCycleAspect: () -> Unit,
     onEnterPip: () -> Unit,
     onBindPreview: (PreviewView) -> Unit
@@ -268,9 +324,7 @@ private fun WalkCamScreen(
                 }
             )
 
-            // Hide all UI overlays while inside the PiP window
             if (!isInPipMode) {
-                // Top status bar overlay
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -298,7 +352,7 @@ private fun WalkCamScreen(
                             "$zoomLabel Lens"
                         }
                         Text(
-                            text = lensLabel,
+                            text = if (batterySaver) "$lensLabel · Eco 24fps" else lensLabel,
                             style = MaterialTheme.typography.bodyMedium,
                             color = Color(0xFF7CE8FF)
                         )
@@ -312,22 +366,62 @@ private fun WalkCamScreen(
                     }
                 }
 
-                // Bottom controls overlay
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))
+                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
                             )
                         )
                         .navigationBarsPadding()
                         .padding(horizontal = 20.dp, vertical = 20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
+                    ) {
+                        FilterChip(
+                            selected = straightToPip,
+                            onClick = onToggleStraightToPip,
+                            label = { Text("Straight to PiP") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.FlashOn,
+                                    contentDescription = null
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = Color.Black.copy(alpha = 0.55f),
+                                labelColor = Color.White,
+                                iconColor = Color.White
+                            )
+                        )
+
+                        FilterChip(
+                            selected = batterySaver,
+                            onClick = onToggleBatterySaver,
+                            label = { Text("Battery Saver") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.BatterySaver,
+                                    contentDescription = null
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = Color.Black.copy(alpha = 0.55f),
+                                labelColor = Color.White,
+                                iconColor = Color.White
+                            )
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
                     Text(
-                        text = "Swipe home or switch apps anytime — WalkCam auto-minimizes to PiP.",
+                        text = "Swipe home, switch apps, or use the Quick Settings tile anytime.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.78f),
                         textAlign = TextAlign.Center

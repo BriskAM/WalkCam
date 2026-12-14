@@ -2,14 +2,20 @@ package com.walkcam.app
 
 import android.content.Context
 import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CaptureRequest
 import android.util.Log
+import android.util.Range
+import android.util.Size
 import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.Camera2Interop
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
@@ -31,14 +37,23 @@ class WideCameraManager(private val context: Context) {
     private var cameraProvider: ProcessCameraProvider? = null
     private var camera: Camera? = null
     private var appliedInitialWideZoom = false
+    private var lastLifecycleOwner: LifecycleOwner? = null
+    private var lastPreviewView: PreviewView? = null
+    private var currentBatterySaver = true
 
     private val _zoomState = MutableStateFlow(CameraZoomUiState())
     val zoomState: StateFlow<CameraZoomUiState> = _zoomState.asStateFlow()
 
+    @OptIn(ExperimentalCamera2Interop::class)
     fun bindCamera(
         lifecycleOwner: LifecycleOwner,
-        previewView: PreviewView
+        previewView: PreviewView,
+        batterySaver: Boolean
     ) {
+        lastLifecycleOwner = lifecycleOwner
+        lastPreviewView = previewView
+        currentBatterySaver = batterySaver
+
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
         cameraProviderFuture.addListener({
             try {
@@ -46,7 +61,25 @@ class WideCameraManager(private val context: Context) {
                 cameraProvider = provider
 
                 val selector = selectWidestBackCamera(provider)
-                val preview = Preview.Builder()
+                val previewBuilder = Preview.Builder()
+
+                if (batterySaver) {
+                    val resolutionSelector = ResolutionSelector.Builder()
+                        .setResolutionStrategy(
+                            ResolutionStrategy(
+                                Size(720, 960),
+                                ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                            )
+                        )
+                        .build()
+                    previewBuilder.setResolutionSelector(resolutionSelector)
+                    Camera2Interop.Extender(previewBuilder).setCaptureRequestOption(
+                        CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,
+                        Range(15, 24)
+                    )
+                }
+
+                val preview = previewBuilder
                     .build()
                     .also { it.surfaceProvider = previewView.surfaceProvider }
 
@@ -81,6 +114,13 @@ class WideCameraManager(private val context: Context) {
                 Log.e(TAG, "Failed to bind wide-angle camera", e)
             }
         }, ContextCompat.getMainExecutor(context))
+    }
+
+    fun updateBatterySaver(enabled: Boolean) {
+        if (currentBatterySaver == enabled) return
+        val owner = lastLifecycleOwner ?: return
+        val preview = lastPreviewView ?: return
+        bindCamera(owner, preview, enabled)
     }
 
     fun toggleWideMode() {
