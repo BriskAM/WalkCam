@@ -16,6 +16,8 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.util.Rational
+import android.view.OrientationEventListener
+import android.view.Surface
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -40,6 +42,7 @@ import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -87,7 +90,10 @@ class MainActivity : ComponentActivity() {
     private var selectedAspect by mutableStateOf(PipAspectOption.PORTRAIT_3_4)
     private var straightToPip by mutableStateOf(false)
     private var batterySaver by mutableStateOf(true)
+    private var pipAutoRotate by mutableStateOf(true)
     private var pendingAutoPip by mutableStateOf(false)
+    private var deviceLandscape = false
+    private var orientationListener: OrientationEventListener? = null
 
     private val requestPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -112,9 +118,11 @@ class MainActivity : ComponentActivity() {
         selectedAspect = settings.pipAspect
         straightToPip = settings.straightToPip
         batterySaver = settings.batterySaver
+        pipAutoRotate = settings.pipAutoRotate
         pendingAutoPip = shouldStartInPip(intent)
 
         cameraManager = WideCameraManager(this)
+        setupPipAutoRotate()
         hasCameraPermission = ContextCompat.checkSelfPermission(
             this,
             Manifest.permission.CAMERA
@@ -151,6 +159,7 @@ class MainActivity : ComponentActivity() {
                     selectedAspect = selectedAspect,
                     straightToPip = straightToPip,
                     batterySaver = batterySaver,
+                    pipAutoRotate = pipAutoRotate,
                     onRequestPermission = {
                         requestPermissionLauncher.launch(Manifest.permission.CAMERA)
                     },
@@ -170,6 +179,15 @@ class MainActivity : ComponentActivity() {
                         batterySaver = !batterySaver
                         settings.batterySaver = batterySaver
                         cameraManager.updateBatterySaver(batterySaver)
+                    },
+                    onToggleAutoRotate = {
+                        pipAutoRotate = !pipAutoRotate
+                        settings.pipAutoRotate = pipAutoRotate
+                        if (!pipAutoRotate) {
+                            cameraManager.setTargetRotation(null)
+                            deviceLandscape = false
+                            if (isInPipMode) updatePipParams()
+                        }
                     },
                     onCycleAspect = {
                         val options = PipAspectOption.entries
@@ -226,12 +244,47 @@ class MainActivity : ComponentActivity() {
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         isInPipMode = isInPictureInPictureMode
+        if (isInPictureInPictureMode) {
+            orientationListener?.enable()
+        } else {
+            orientationListener?.disable()
+            cameraManager.setTargetRotation(null)
+        }
     }
 
     override fun onDestroy() {
         super.onDestroy()
         unregisterReceiver(pipActionReceiver)
         cameraManager.release()
+    }
+
+    private fun autoRotateEnabled(): Boolean =
+        Settings.System.getInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, 1) == 1
+
+    private fun setupPipAutoRotate() {
+        orientationListener = object : OrientationEventListener(this) {
+            override fun onOrientationChanged(degrees: Int) {
+                if (degrees == ORIENTATION_UNKNOWN || !isInPipMode || !pipAutoRotate || !autoRotateEnabled()) return
+                val rotation = when {
+                    degrees >= 315 || degrees < 45 -> Surface.ROTATION_0
+                    degrees < 135 -> Surface.ROTATION_270
+                    degrees < 225 -> Surface.ROTATION_180
+                    else -> Surface.ROTATION_90
+                }
+                val landscape = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270
+                cameraManager.setTargetRotation(rotation)
+                if (landscape != deviceLandscape) {
+                    deviceLandscape = landscape
+                    updatePipParams()
+                }
+            }
+        }
+    }
+
+    private fun pipRatio(): Rational {
+        val base = selectedAspect.ratio
+        // Rotating the phone sideways flips the window shape (e.g. 3:4 <-> 4:3).
+        return if (deviceLandscape) Rational(base.denominator, base.numerator) else base
     }
 
     private fun shouldStartInPip(intent: Intent?): Boolean {
@@ -267,7 +320,7 @@ class MainActivity : ComponentActivity() {
         )
 
         val builder = PictureInPictureParams.Builder()
-            .setAspectRatio(selectedAspect.ratio)
+            .setAspectRatio(if (isInPipMode) pipRatio() else selectedAspect.ratio)
             .setActions(listOf(toggleAction))
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -293,11 +346,13 @@ private fun WalkCamScreen(
     selectedAspect: PipAspectOption,
     straightToPip: Boolean,
     batterySaver: Boolean,
+    pipAutoRotate: Boolean,
     onRequestPermission: () -> Unit,
     onOpenSettings: () -> Unit,
     onToggleWide: () -> Unit,
     onToggleStraightToPip: () -> Unit,
     onToggleBatterySaver: () -> Unit,
+    onToggleAutoRotate: () -> Unit,
     onCycleAspect: () -> Unit,
     onEnterPip: () -> Unit,
     onBindPreview: (PreviewView) -> Unit
@@ -383,12 +438,12 @@ private fun WalkCamScreen(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
                     ) {
                         FilterChip(
                             selected = straightToPip,
                             onClick = onToggleStraightToPip,
-                            label = { Text("Straight to PiP") },
+                            label = { Text("Open in PiP") },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Rounded.FlashOn,
@@ -405,10 +460,26 @@ private fun WalkCamScreen(
                         FilterChip(
                             selected = batterySaver,
                             onClick = onToggleBatterySaver,
-                            label = { Text("Battery Saver") },
+                            label = { Text("Battery") },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Rounded.BatterySaver,
+                                    contentDescription = null
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = Color.Black.copy(alpha = 0.55f),
+                                labelColor = Color.White,
+                                iconColor = Color.White
+                            )
+                        )
+                        FilterChip(
+                            selected = pipAutoRotate,
+                            onClick = onToggleAutoRotate,
+                            label = { Text("PiP Rotate") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.ScreenRotation,
                                     contentDescription = null
                                 )
                             },

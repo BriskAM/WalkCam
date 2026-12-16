@@ -40,6 +40,8 @@ class WideCameraManager(private val context: Context) {
     private var lastLifecycleOwner: LifecycleOwner? = null
     private var lastPreviewView: PreviewView? = null
     private var currentBatterySaver = true
+    private var preview: Preview? = null
+    private var targetRotation: Int? = null
 
     private val _zoomState = MutableStateFlow(CameraZoomUiState())
     val zoomState: StateFlow<CameraZoomUiState> = _zoomState.asStateFlow()
@@ -82,6 +84,8 @@ class WideCameraManager(private val context: Context) {
                 val preview = previewBuilder
                     .build()
                     .also { it.surfaceProvider = previewView.surfaceProvider }
+                this.preview = preview
+                targetRotation?.let { preview.targetRotation = it }
 
                 provider.unbindAll()
                 val boundCamera = provider.bindToLifecycle(
@@ -114,6 +118,14 @@ class WideCameraManager(private val context: Context) {
                 Log.e(TAG, "Failed to bind wide-angle camera", e)
             }
         }, ContextCompat.getMainExecutor(context))
+    }
+
+    /** Pass a Surface.ROTATION_* value, or null to follow the display again. */
+    fun setTargetRotation(rotation: Int?) {
+        targetRotation = rotation
+        val p = preview ?: return
+        val r = rotation ?: lastPreviewView?.display?.rotation ?: return
+        p.targetRotation = r
     }
 
     fun updateBatterySaver(enabled: Boolean) {
