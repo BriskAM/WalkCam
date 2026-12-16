@@ -72,7 +72,9 @@ import java.util.Locale
 enum class PipAspectOption(val label: String, val ratio: Rational) {
     PORTRAIT_3_4("3:4", Rational(3, 4)),
     TALL_9_16("9:16", Rational(9, 16)),
-    SQUARE_1_1("1:1", Rational(1, 1))
+    SQUARE_1_1("1:1", Rational(1, 1)),
+    LANDSCAPE_4_3("4:3", Rational(4, 3)),
+    LANDSCAPE_16_9("16:9", Rational(16, 9))
 }
 
 class MainActivity : ComponentActivity() {
