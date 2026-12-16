@@ -104,8 +104,9 @@ class MainActivity : ComponentActivity() {
 
     private val pipActionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == ACTION_TOGGLE_WIDE) {
-                cameraManager.toggleWideMode()
+            when (intent?.action) {
+                ACTION_TOGGLE_WIDE -> cameraManager.toggleWideMode()
+                ACTION_TOGGLE_ROTATE -> toggleAutoRotate()
             }
         }
     }
@@ -131,7 +132,10 @@ class MainActivity : ComponentActivity() {
         ContextCompat.registerReceiver(
             this,
             pipActionReceiver,
-            IntentFilter(ACTION_TOGGLE_WIDE),
+            IntentFilter().apply {
+                addAction(ACTION_TOGGLE_WIDE)
+                addAction(ACTION_TOGGLE_ROTATE)
+            },
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
 
@@ -180,15 +184,7 @@ class MainActivity : ComponentActivity() {
                         settings.batterySaver = batterySaver
                         cameraManager.updateBatterySaver(batterySaver)
                     },
-                    onToggleAutoRotate = {
-                        pipAutoRotate = !pipAutoRotate
-                        settings.pipAutoRotate = pipAutoRotate
-                        if (!pipAutoRotate) {
-                            cameraManager.setTargetRotation(null)
-                            deviceLandscape = false
-                            if (isInPipMode) updatePipParams()
-                        }
-                    },
+                    onToggleAutoRotate = { toggleAutoRotate() },
                     onCycleAspect = {
                         val options = PipAspectOption.entries
                         selectedAspect = options[(selectedAspect.ordinal + 1) % options.size]
@@ -258,6 +254,16 @@ class MainActivity : ComponentActivity() {
         cameraManager.release()
     }
 
+    private fun toggleAutoRotate() {
+        pipAutoRotate = !pipAutoRotate
+        settings.pipAutoRotate = pipAutoRotate
+        if (!pipAutoRotate) {
+            cameraManager.setTargetRotation(null)
+            deviceLandscape = false
+        }
+        updatePipParams()
+    }
+
     private fun autoRotateEnabled(): Boolean =
         Settings.System.getInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, 1) == 1
 
@@ -319,9 +325,28 @@ class MainActivity : ComponentActivity() {
             toggleIntent
         )
 
+        val rotateIntent = PendingIntent.getBroadcast(
+            this,
+            REQUEST_TOGGLE_ROTATE,
+            Intent(ACTION_TOGGLE_ROTATE).setPackage(packageName),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val rotateTitle = getString(
+            if (pipAutoRotate) R.string.rotate_on_action else R.string.rotate_off_action
+        )
+        val rotateAction = RemoteAction(
+            Icon.createWithResource(
+                this,
+                if (pipAutoRotate) R.drawable.ic_rotate_on else R.drawable.ic_rotate_off
+            ),
+            rotateTitle,
+            rotateTitle,
+            rotateIntent
+        )
+
         val builder = PictureInPictureParams.Builder()
             .setAspectRatio(if (isInPipMode) pipRatio() else selectedAspect.ratio)
-            .setActions(listOf(toggleAction))
+            .setActions(listOf(toggleAction, rotateAction))
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             builder.setAutoEnterEnabled(hasCameraPermission)
@@ -334,7 +359,9 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_START_IN_PIP = "com.walkcam.app.EXTRA_START_IN_PIP"
         private const val ACTION_TOGGLE_WIDE = "com.walkcam.app.ACTION_TOGGLE_WIDE"
+        private const val ACTION_TOGGLE_ROTATE = "com.walkcam.app.ACTION_TOGGLE_ROTATE"
         private const val REQUEST_TOGGLE_WIDE = 101
+        private const val REQUEST_TOGGLE_ROTATE = 102
     }
 }
 

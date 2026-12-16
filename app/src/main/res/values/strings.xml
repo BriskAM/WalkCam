@@ -3,4 +3,6 @@
     <string name="app_name">WalkCam</string>
     <string name="toggle_wide_action">Toggle Wide Lens</string>
     <string name="tile_subtitle">Wide PiP</string>
+    <string name="rotate_on_action">Auto-rotate on</string>
+    <string name="rotate_off_action">Auto-rotate off</string>
 </resources>
